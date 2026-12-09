@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Sweepdle — Daily Minesweeper</title>
+  <meta name="description" content="No-Guess論理保証・デイリーチャレンジ・コンボ演出・3BV効率評価を備えたモダンなWeb版マインスイーパー">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💣</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ヘッダー -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">💣</span>
+        <div class="brand-text">
+          <h1>Sweepdle</h1>
+          <span class="brand-sub">DAILY MINESWEEPER</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-stats" class="icon-btn" title="統計・記録" aria-label="統計・記録">📊</button>
+        <button id="btn-help" class="icon-btn" title="遊び方・操作説明" aria-label="遊び方">❓</button>
+        <button id="btn-sound" class="icon-btn" title="効果音 ON/OFF" aria-label="効果音切替">🔊</button>
+        <button id="btn-theme" class="icon-btn" title="テーマ切替" aria-label="テーマ切替">🌙</button>
+      </div>
+    </header>
+
+    <!-- モード選択タブ -->
+    <nav class="mode-bar" aria-label="難易度・モード選択">
+      <button class="mode-tab active" data-mode="daily">
+        <span class="tab-label">📅 デイリー</span>
+        <span class="tab-badge" id="daily-status-badge" hidden>✓</span>
+      </button>
+      <button class="mode-tab" data-mode="beginner">初級 <small>9×9</small></button>
+      <button class="mode-tab" data-mode="intermediate">中級 <small>16×16</small></button>
+      <button class="mode-tab" data-mode="expert">上級 <small>30×16</small></button>
+    </nav>
+
+    <!-- サブオプションバー -->
+    <section class="sub-bar">
+      <div class="sub-left">
+        <label class="toggle-chip" id="no-guess-wrapper" title="論理だけで100%解ける盤面のみを生成します">
+          <input type="checkbox" id="toggle-no-guess" checked>
+          <span class="chip-track"><span class="chip-thumb"></span></span>
+          <span class="chip-text">No-Guess</span>
+        </label>
+        <span class="daily-info" id="daily-info" hidden>
+          <span id="daily-date-label"></span>
+          <span class="streak-pill" id="streak-pill">🔥 0日連続</span>
+        </span>
+      </div>
+      <div class="sub-right">
+        <span class="meta-pill" id="board-3bv-pill" title="この盤面の最小必要手数（3BV）">3BV: --</span>
+        <button id="btn-restart" class="action-pill" title="新しい盤面でやり直す (R)">↻ リセット</button>
+      </div>
+    </section>
+
+    <!-- HUD（地雷数・コンボ・タイマー・スキャナー） -->
+    <section class="hud-panel" aria-label="ゲームステータス">
+      <div class="hud-card">
+        <span class="hud-label">MINES</span>
+        <span class="hud-value mono" id="hud-mines">022</span>
+      </div>
+
+      <div class="hud-center">
+        <div class="combo-meter" id="combo-meter" aria-live="polite">
+          <span class="combo-count" id="combo-count">0</span>
+          <span class="combo-label">COMBO</span>
+          <div class="combo-bar-track">
+            <div class="combo-bar-fill" id="combo-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-card">
+        <span class="hud-label">TIME</span>
+        <span class="hud-value mono" id="hud-timer">00:00</span>
+      </div>
+    </section>
+
+    <!-- ツールバー（モバイル操作切替 + 1回限定スキャナー） -->
+    <section class="tool-bar">
+      <div class="input-mode-group" role="group" aria-label="操作モード">
+        <button id="btn-tool-dig" class="tool-btn active" data-tool="dig" title="マスを掘る (左クリック)">
+          <span>⛏️</span> 掘る
+        </button>
+        <button id="btn-tool-flag" class="tool-btn" data-tool="flag" title="旗を立てる (右クリック)">
+          <span>🚩</span> 旗
+        </button>
+      </div>
+
+      <button id="btn-scanner" class="scanner-btn" title="1ゲーム1回限定：指定した3×3エリアの地雷を自動検知します（未使用でPure Clear）">
+        <span class="scanner-icon">📡</span>
+        <span class="scanner-text">スキャナー</span>
+        <span class="scanner-count" id="scanner-count">1</span>
+      </button>
+    </section>
+
+    <!-- メッセージバナー（スキャナー待機中・デイリー案内など） -->
+    <div class="status-banner" id="status-banner" hidden></div>
+
+    <!-- 盤面エリア -->
+    <main class="board-viewport" id="board-viewport">
+      <div class="board-frame" id="board-frame">
+        <div class="board-grid" id="board-grid" role="grid" aria-label="マインスイーパー盤面"></div>
+      </div>
+    </main>
+
+    <!-- フッターヒント -->
+    <footer class="footer-hint">
+      <span>💡 数字クリックで周囲を一括オープン（Chording）</span>
+      <span>・</span>
+      <span>右クリック / 長押しで旗</span>
+      <span>・</span>
+      <span><kbd>R</kbd> リセット / <kbd>S</kbd> スキャナー</span>
+    </footer>
+  </div>
+
+  <!-- リザルトモーダル -->
+  <div class="modal-backdrop" id="result-modal" hidden>
+    <div class="modal-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <button class="modal-close" data-close-modal="result-modal" aria-label="閉じる">✕</button>
+      <div class="result-header">
+        <div class="result-badge-row" id="result-badges"></div>
+        <h2 id="result-title">CLEAR!</h2>
+        <p class="result-subtitle" id="result-subtitle"></p>
+      </div>
+
+      <div class="rank-showcase" id="rank-showcase">
+        <div class="rank-emblem" id="result-rank">S</div>
+        <div class="rank-details">
+          <div class="rank-metric">
+            <span class="metric-label">効率 (IOE)</span>
+            <span class="metric-val mono" id="res-efficiency">--%</span>
+          </div>
+          <div class="rank-metric">
+            <span class="metric-label">スピード (3BV/s)</span>
+            <span class="metric-val mono" id="res-3bvs">--</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">タイム</span>
+          <span class="stat-value mono" id="res-time">00:00</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">3BV / 手数</span>
+          <span class="stat-value mono" id="res-3bv">-- / --</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">最大コンボ</span>
+          <span class="stat-value mono" id="res-combo">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">ベスト更新</span>
+          <span class="stat-value" id="res-best">--</span>
+        </div>
+      </div>
+
+      <!-- Wordle風シェアプレビュー -->
+      <div class="share-preview-box">
+        <pre id="share-preview-text" class="share-preview"></pre>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-copy-share" class="btn-primary">📋 結果をコピーしてシェア</button>
+        <button id="btn-play-again" class="btn-secondary">↻ もう一回</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 統計モーダル -->
+  <div class="modal-backdrop" id="stats-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+      <button class="modal-close" data-close-modal="stats-modal" aria-label="閉じる">✕</button>
+      <h2 id="stats-title">📊 統計・記録</h2>
+
+      <div class="stats-summary-grid">
+        <div class="stat-box">
+          <span class="stat-label">デイリー連続</span>
+          <span class="stat-value mono" id="stat-streak">0日</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">総クリア数</span>
+          <span class="stat-value mono" id="stat-wins">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Pure Clear</span>
+          <span class="stat-value mono" id="stat-pure">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">最高コンボ</span>
+          <span class="stat-value mono" id="stat-max-combo">0</span>
+        </div>
+      </div>
+
+      <h3 class="section-heading">ベストタイム</h3>
+      <div class="best-times-list" id="best-times-list"></div>
+
+      <div class="modal-actions">
+        <button id="btn-reset-stats" class="btn-danger-ghost">記録を初期化</button>
+        <button class="btn-secondary" data-close-modal="stats-modal">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 遊び方モーダル -->
+  <div class="modal-backdrop" id="help-modal" hidden>
+    <div class="modal-card help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <button class="modal-close" data-close-modal="help-modal" aria-label="閉じる">✕</button>
+      <h2 id="help-title">❓ 遊び方・特徴</h2>
+      <ul class="help-list">
+        <li><strong>No-Guess（論理保証）</strong>：二択の運ゲーを排除し、論理だけで100%解ける盤面を生成します。</li>
+        <li><strong>📅 デイリーチャレンジ</strong>：毎日世界共通の盤面（12×12・No-Guess）に挑戦できます。光っている <strong>★マス</strong> が安全なスタート地点です。</li>
+        <li><strong>⚡ Chording（コード操作）</strong>：開いた数字マスをクリックすると、周囲の旗数が揃っていれば残りを一括オープンできます。</li>
+        <li><strong>🔥 コンボ演出</strong>：テンポよく連続で開けるとコンボが繋がり、音階とエフェクトが盛り上がります。</li>
+        <li><strong>📡 スキャナー（1回限定）</strong>：指定した 3×3 エリアの地雷を自動検知します。<strong>使わずにクリアすると「✨ Pure Clear」</strong> バッジを獲得！</li>
+        <li><strong>🏆 3BV ＆ 効率（IOE）評価</strong>：盤面の最小手数（3BV）に対し、どれだけ無駄なく解けたかを S / A / B / C ランクで評価します。</li>
+      </ul>
+      <div class="modal-actions">
+        <button class="btn-primary" data-close-modal="help-modal">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- スクリプト（ビルド不要・file://でもGitHub Pagesでも動作） -->
+  <script src="js/prng.js" defer></script>
+  <script src="js/sound.js" defer></script>
+  <script src="js/solver.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/share.js" defer></script>
+  <script src="js/game.js" defer></script>
+</body>
+</html>
